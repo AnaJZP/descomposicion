@@ -1,8 +1,6 @@
 
 # Descomposición y Pronóstico de Series Financieras (STL, HP, Holt–Winters, Prophet)
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Comparativo de **4 métodos** de descomposición/forecast sobre un activo financiero mensual (en **log-precio**) con **inflación (INPC YoY)** como exógena:
 
