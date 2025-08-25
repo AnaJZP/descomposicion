@@ -1,0 +1,10 @@
+pandas>=2.2
+numpy>=1.26
+yfinance>=0.2.52
+statsmodels>=0.14
+matplotlib>=3.8
+PyYAML>=6.0
+requests>=2.32
+prophet>=1.1.5
+cmdstanpy>=1.2
+plotly>=5.20

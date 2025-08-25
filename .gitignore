@@ -1,0 +1,26 @@
+# Entorno y cache
+venv/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# VS Code / IDE
+.vscode/
+.idea/
+
+# Salidas y artefactos
+outputs/
+*.html
+*.png
+
+# Config/local (no subir secretos)
+.env
+config.yaml
+
+# LaTeX (si compilas los PDF)
+*.aux
+*.log
+*.out
+*.toc
+*.pdf
