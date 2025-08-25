@@ -72,7 +72,7 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
     y = load_asset_monthly_logclose(ticker=ticker, start=start, resample=resample)
 
     # === Exógena: INPC YoY desde Banxico ===
-    # lee token desde YAML o, preferentemente, desde la variable de entorno BANXICO_TOKEN
+    # token desde YAML o variable BANXICO_TOKEN (mejor)
     token = (bmx_cfg.get("token") or os.getenv("BANXICO_TOKEN"))
     exog = None
     if token:
@@ -85,17 +85,16 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
         exog = inpc_yoy_from_banxico(df_bmx)  # % interanual; NaN en primeros 12 meses
 
     # === Alinear y DEPURAR (sin rellenar) ===
+    if isinstance(y, pd.DataFrame):
+        y = y.squeeze()
+    if exog is not None and isinstance(exog, pd.DataFrame):
+        if "inflacion_yoy_%" in exog.columns:
+            exog = exog["inflacion_yoy_%"]
+        else:
+            num_cols = [c for c in exog.columns if pd.api.types.is_numeric_dtype(exog[c])]
+            exog = exog[num_cols[0]] if num_cols else exog.iloc[:, 0]
+
     if exog is not None:
-        # Asegura Series 1-D
-        if isinstance(y, pd.DataFrame):
-            y = y.squeeze()
-        if isinstance(exog, pd.DataFrame):
-            if "inflacion_yoy_%" in exog.columns:
-                exog = exog["inflacion_yoy_%"]
-            else:
-                num_cols = [c for c in exog.columns if pd.api.types.is_numeric_dtype(exog[c])]
-                exog = exog[num_cols[0]] if num_cols else exog.iloc[:, 0]
-        # Alinea y elimina cualquier fila con NaN en y o exog
         aligned = pd.concat([y.rename("y"), exog.rename("exog")], axis=1).reindex(y.index).dropna()
         y = aligned["y"]
         exog = aligned["exog"]
@@ -144,7 +143,7 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
 
     # === Entrena / Pronostica / Evalúa ===
     rows = []
-    preds = {}
+    preds: dict[str, pd.Series] = {}
 
     for model in models:
         if isinstance(model, ProphetDecomposer):
@@ -154,7 +153,9 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
             model.fit(y_train)
             yhat = model.forecast(h=len(y_test))
 
-        yhat = yhat.reindex(y_test.index)  # asegura alineación exacta
+        # Alinea y fuerza 1-D
+        yhat = yhat.reindex(y_test.index)
+        yhat = pd.Series(np.asarray(yhat).ravel(), index=yhat.index, name=model.name)
         preds[model.name] = yhat
 
         row = {"model": model.name}
@@ -162,7 +163,12 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
         rows.append(row)
 
     metrics_df = pd.DataFrame(rows).set_index("model").sort_values("RMSE")
-    pred_df = pd.DataFrame({"y_test": y_test, **preds})
+
+    # === Construye DataFrame de predicciones (todo 1-D) ===
+    y_test_1d = pd.Series(np.asarray(y_test).ravel(), index=y_test.index, name="y_test")
+    pred_df = pd.DataFrame({"y_test": y_test_1d})
+    for name, s in preds.items():
+        pred_df[name] = pd.Series(np.asarray(s).ravel(), index=s.index).reindex(y_test_1d.index)
 
     # === Gráfico comparativo (test vs yhat) ===
     fig1 = go.Figure()
@@ -197,7 +203,7 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
     future_index = pd.date_range(y.index[-1], periods=forecast_h + 1, freq=freq)[1:]
 
     models_full = _build_models(model_cfg, period)
-    future_preds = {}
+    future_preds: dict[str, pd.Series] = {}
 
     for model in models_full:
         if isinstance(model, ProphetDecomposer):
@@ -210,10 +216,12 @@ def run_pipeline(cfg_path: str, forecast_h: int = 1) -> None:
         else:
             model.fit(y)
             yh = model.forecast(h=forecast_h)
+
+        yh = pd.Series(np.asarray(yh).ravel(), index=yh.index, name=model.name)
         future_preds[model.name] = yh
 
     # Tabla de pronósticos (log y niveles)
-    future_df_log = pd.DataFrame(future_preds)
+    future_df_log = pd.DataFrame({k: pd.Series(np.asarray(v).ravel(), index=v.index) for k, v in future_preds.items()})
     future_df_log.index.name = "fecha"
     future_df_lvl = np.exp(future_df_log)
     future_df_lvl.index = future_df_log.index
